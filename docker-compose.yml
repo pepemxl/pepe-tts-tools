@@ -3,7 +3,7 @@ services:
     build: ./backend
     container_name: tts-backend
     ports:
-      - "8000:8000"
+      - "10001:8000"
     environment:
       - PYTHONUNBUFFERED=1
     healthcheck:
@@ -16,7 +16,7 @@ services:
     build: ./frontend
     container_name: tts-frontend
     ports:
-      - "5173:5173"
+      - "10002:5173"
     environment:
       - VITE_API_URL=http://backend:8000
     depends_on:

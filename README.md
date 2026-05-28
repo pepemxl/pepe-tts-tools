@@ -13,14 +13,14 @@ Containerized text-to-speech app with phoneme-level pronunciation control.
 docker compose up --build
 ```
 
-Then open <http://localhost:5173>. The FastAPI docs are at <http://localhost:8000/docs>.
+Then open <http://localhost:10002>. The FastAPI docs are at <http://localhost:10001/docs>.
 
 ## Architecture
 
 ```
 ┌──────────────────┐         ┌──────────────────┐
 │  Vite + React    │ ──HTTP─▶│  FastAPI         │
-│  (port 5173)     │         │  (port 8000)     │
+│  (host :10002)   │         │  (host :10001)   │
 └──────────────────┘         │   ├─ espeak-ng   │
                              │   └─ ffmpeg      │
                              └──────────────────┘
@@ -112,5 +112,5 @@ npm install
 npm run dev
 ```
 
-Set `VITE_API_URL=http://localhost:8000` so the dev proxy targets the local
+Set `VITE_API_URL=http://localhost:10001` so the dev proxy targets the local
 backend instead of the container hostname.
