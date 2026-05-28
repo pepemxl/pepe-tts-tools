@@ -1,8 +1,12 @@
-"""Wrapper around espeak-ng + ffmpeg.
+"""Synthesis orchestration.
 
-espeak-ng is used as the synthesis engine because it has first-class
-support for phoneme input (IPA, Kirshenbaum, internal) and SSML, which
-makes it a good fit for annotation-driven pronunciation control.
+Two engines are supported:
+- `piper`: neural, natural-sounding voices (default). Annotations become
+  literal text substitutions ("respellings").
+- `espeak`: formant synth, but supports inline phoneme markup and SSML.
+  Annotations become `[[phoneme]]` markup in the chosen alphabet.
+
+ffmpeg handles format conversion from the WAV that both engines emit.
 """
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Iterable
 
+from . import piper_engine
 from .models import Annotation, AudioFormat, PhonemeAlphabet, SynthesisRequest
 
 ESPEAK_BIN = shutil.which("espeak-ng") or "espeak-ng"
@@ -23,30 +28,36 @@ class TTSError(RuntimeError):
     pass
 
 
-def _phoneme_markup(phonemes: str, alphabet: PhonemeAlphabet) -> str:
-    """Wrap phonemes in the markup espeak-ng expects.
-
-    espeak-ng reads bracketed phonemes inline: ``[[t@m'A:tO]]`` for its
-    own set, IPA or Kirshenbaum once enabled with --ipa / -x.
-    """
-    # Escape closing brackets to avoid breaking the markup
+def _phoneme_markup(phonemes: str, _alphabet: PhonemeAlphabet) -> str:
     safe = phonemes.replace("]]", "] ]")
     return f"[[{safe}]]"
 
 
-def apply_annotations(text: str, annotations: Iterable[Annotation]) -> str:
-    """Replace annotated substrings with espeak phoneme markup.
+def _sorted_annotations(annotations: Iterable[Annotation]) -> list[Annotation]:
+    return sorted(
+        (a for a in annotations if a.text),
+        key=lambda a: len(a.text),
+        reverse=True,
+    )
 
-    Longest matches are substituted first so that an annotation for
-    "New York" wins over one for "York".
-    """
-    sorted_ann = sorted(annotations, key=lambda a: len(a.text), reverse=True)
+
+def apply_annotations_espeak(text: str, annotations: Iterable[Annotation]) -> str:
+    """Substitute annotated spans with espeak `[[...]]` phoneme markup."""
     out = text
-    for ann in sorted_ann:
-        if not ann.text:
-            continue
-        markup = _phoneme_markup(ann.phonemes, ann.alphabet)
-        out = re.sub(re.escape(ann.text), markup, out)
+    for ann in _sorted_annotations(annotations):
+        out = re.sub(re.escape(ann.text), _phoneme_markup(ann.phonemes, ann.alphabet), out)
+    return out
+
+
+def apply_annotations_text(text: str, annotations: Iterable[Annotation]) -> str:
+    """Substitute annotated spans with their `phonemes` as literal text.
+
+    For neural engines without phoneme markup. The user supplies a
+    respelling and we feed it straight to the model.
+    """
+    out = text
+    for ann in _sorted_annotations(annotations):
+        out = re.sub(re.escape(ann.text), ann.phonemes, out)
     return out
 
 
@@ -65,11 +76,9 @@ async def _run(cmd: list[str], stdin: bytes | None = None) -> bytes:
     return stdout
 
 
-async def synthesize(req: SynthesisRequest) -> bytes:
-    """Synthesize speech and return audio bytes in the requested format."""
-    prepared = apply_annotations(req.text, req.annotations)
-
-    espeak_cmd = [
+async def _synthesize_espeak(req: SynthesisRequest) -> bytes:
+    prepared = apply_annotations_espeak(req.text, req.annotations)
+    cmd = [
         ESPEAK_BIN,
         "-v", req.voice,
         "-s", str(req.rate),
@@ -78,22 +87,38 @@ async def synthesize(req: SynthesisRequest) -> bytes:
         "--stdout",
     ]
     if req.ssml:
-        espeak_cmd.append("-m")
+        cmd.append("-m")
+    cmd.append(prepared)
+    return await _run(cmd)
+
+
+async def _synthesize_piper(req: SynthesisRequest) -> bytes:
+    prepared = apply_annotations_text(req.text, req.annotations)
+    # Piper's length_scale: 1.0 = the voice's default tempo. We anchor
+    # the user-facing wpm slider at 175 so the default feels natural.
+    length_scale = 175.0 / max(req.rate, 1)
+    return await asyncio.to_thread(
+        piper_engine.synthesize, prepared, req.voice, length_scale
+    )
+
+
+async def synthesize(req: SynthesisRequest) -> bytes:
+    if req.engine == "piper":
+        wav_bytes = await _synthesize_piper(req)
+    else:
+        wav_bytes = await _synthesize_espeak(req)
+
+    if req.format == "wav":
+        return wav_bytes
 
     with tempfile.TemporaryDirectory() as tmp:
-        wav_path = Path(tmp) / "out.wav"
-        # espeak-ng writes WAV to stdout when --stdout is given; capture it.
-        wav_bytes = await _run(espeak_cmd + [prepared])
+        wav_path = Path(tmp) / "in.wav"
         wav_path.write_bytes(wav_bytes)
-
-        if req.format == "wav":
-            return wav_bytes
-
         out_path = Path(tmp) / f"out.{req.format}"
-        ff_cmd = [FFMPEG_BIN, "-y", "-i", str(wav_path)]
-        ff_cmd += _ffmpeg_codec_args(req.format)
-        ff_cmd.append(str(out_path))
-        await _run(ff_cmd)
+        ff = [FFMPEG_BIN, "-y", "-i", str(wav_path)]
+        ff += _ffmpeg_codec_args(req.format)
+        ff.append(str(out_path))
+        await _run(ff)
         return out_path.read_bytes()
 
 
@@ -108,7 +133,6 @@ def _ffmpeg_codec_args(fmt: AudioFormat) -> list[str]:
 
 
 async def phonemize(text: str, voice: str, alphabet: PhonemeAlphabet) -> str:
-    """Return phoneme transcription for the given text."""
     cmd = [ESPEAK_BIN, "-v", voice, "-q"]
     if alphabet == "ipa":
         cmd.append("--ipa")
@@ -121,8 +145,15 @@ async def phonemize(text: str, voice: str, alphabet: PhonemeAlphabet) -> str:
     return out.decode("utf-8", errors="replace").strip()
 
 
-async def list_voices() -> list[dict]:
-    """Parse `espeak-ng --voices` into a structured list."""
+async def list_espeak_voices() -> list[dict]:
+    """Parse `espeak-ng --voices` output.
+
+    Columns: Pty | Language | Age/Gender | VoiceName | File | Other Languages
+    espeak-ng's `-v` flag accepts the Language code (col 2) or a voice
+    file path, but NOT the long VoiceName (col 4) — so we use the
+    language code as the canonical code and surface the VoiceName as the
+    human-readable name.
+    """
     raw = await _run([ESPEAK_BIN, "--voices"])
     lines = raw.decode("utf-8", errors="replace").splitlines()[1:]
     voices: list[dict] = []
@@ -130,9 +161,7 @@ async def list_voices() -> list[dict]:
         parts = line.split()
         if len(parts) < 4:
             continue
-        # Pty Language Age/Gender VoiceName File Other Languages
-        language = parts[1]
-        code = parts[3]
-        name = " ".join(parts[3:4])
-        voices.append({"code": code, "language": language, "name": name})
+        code = parts[1]
+        name = parts[3]
+        voices.append({"code": code, "language": code, "name": name})
     return voices

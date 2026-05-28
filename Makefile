@@ -4,7 +4,7 @@ COMPOSE ?= docker compose
 
 .PHONY: help build up down restart logs ps shell-backend shell-frontend \
         backend-logs frontend-logs clean rebuild health test-synthesize \
-        dev-backend dev-frontend
+        test-synthesize-es dev-backend dev-frontend list-voices download-voice
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "Targets:\n"} /^[a-zA-Z_-]+:.*##/ \
@@ -53,15 +53,30 @@ shell-frontend: ## Open a shell in the frontend container
 health: ## Hit the backend health endpoint
 	curl -fsS http://localhost:10001/api/health && echo
 
-test-synthesize: ## Smoke-test the synthesize endpoint (writes /tmp/test.wav)
+test-synthesize: ## Smoke-test piper en_US synthesis (writes /tmp/test.wav)
 	curl -fsS -X POST http://localhost:10001/api/synthesize \
 		-H 'Content-Type: application/json' \
-		-d '{"text":"Hello from make.","voice":"en","format":"wav","rate":175,"pitch":50,"volume":100,"ssml":false,"annotations":[]}' \
+		-d '{"text":"Hello from make.","engine":"piper","voice":"en_US-amy-medium","format":"wav","rate":175,"pitch":50,"volume":100,"ssml":false,"annotations":[]}' \
 		-o /tmp/test.wav
 	@echo "Wrote /tmp/test.wav ($$(stat -c%s /tmp/test.wav) bytes)"
 
-dev-backend: ## Run backend locally without Docker (needs espeak-ng + ffmpeg installed)
-	cd backend && uvicorn app.main:app --reload --host 0.0.0.0 --port 10001
+test-synthesize-es: ## Smoke-test piper es_MX synthesis (writes /tmp/test-es.wav)
+	curl -fsS -X POST http://localhost:10001/api/synthesize \
+		-H 'Content-Type: application/json' \
+		-d '{"text":"Hola, esto es una prueba en español mexicano.","engine":"piper","voice":"es_MX-ald-medium","format":"wav","rate":175,"pitch":50,"volume":100,"ssml":false,"annotations":[]}' \
+		-o /tmp/test-es.wav
+	@echo "Wrote /tmp/test-es.wav ($$(stat -c%s /tmp/test-es.wav) bytes)"
+
+list-voices: ## List all available voices (both engines)
+	curl -fsS http://localhost:10001/api/voices | python3 -m json.tool
+
+download-voice: ## Download a Piper voice into the running backend container. Usage: make download-voice VOICE=es/es_AR/daniela/high
+	@test -n "$(VOICE)" || (echo "usage: make download-voice VOICE=<lang>/<lang_country>/<voice>/<quality>"; exit 2)
+	$(COMPOSE) exec backend /app/scripts/download_voice.sh $(VOICE)
+	$(COMPOSE) restart backend
+
+dev-backend: ## Run backend locally without Docker (needs espeak-ng + ffmpeg + piper voices)
+	cd backend && VOICES_DIR=./voices uvicorn app.main:app --reload --host 0.0.0.0 --port 10001
 
 dev-frontend: ## Run frontend locally without Docker
 	cd frontend && VITE_API_URL=http://localhost:10001 npm run dev -- --port 10002

@@ -1,5 +1,6 @@
 export type AudioFormat = "wav" | "flac" | "webm" | "ogg";
-export type PhonemeAlphabet = "ipa" | "kirshenbaum" | "espeak";
+export type PhonemeAlphabet = "ipa" | "kirshenbaum" | "espeak" | "respell";
+export type Engine = "piper" | "espeak";
 
 export interface Annotation {
   text: string;
@@ -9,6 +10,7 @@ export interface Annotation {
 
 export interface SynthesisRequest {
   text: string;
+  engine: Engine;
   voice: string;
   format: AudioFormat;
   rate: number;
@@ -24,7 +26,12 @@ export interface Voice {
   name: string;
 }
 
-export async function getVoices(): Promise<Voice[]> {
+export interface VoicesResponse {
+  piper: Voice[];
+  espeak: Voice[];
+}
+
+export async function getVoices(): Promise<VoicesResponse> {
   const res = await fetch("/api/voices");
   if (!res.ok) throw new Error(`voices: ${res.status}`);
   return res.json();
