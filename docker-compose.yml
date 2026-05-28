@@ -6,6 +6,9 @@ services:
       - "10001:8000"
     environment:
       - PYTHONUNBUFFERED=1
+    volumes:
+      - voice-refs:/voices/refs
+      - tts-cache:/root/.local/share/tts
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
       interval: 30s
@@ -24,3 +27,7 @@ services:
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/index.html:/app/index.html
+
+volumes:
+  voice-refs:
+  tts-cache:

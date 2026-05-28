@@ -1,6 +1,6 @@
 export type AudioFormat = "wav" | "flac" | "webm" | "ogg";
 export type PhonemeAlphabet = "ipa" | "kirshenbaum" | "espeak" | "respell";
-export type Engine = "piper" | "espeak";
+export type Engine = "piper" | "espeak" | "coqui";
 
 export interface Annotation {
   text: string;
@@ -12,6 +12,7 @@ export interface SynthesisRequest {
   text: string;
   engine: Engine;
   voice: string;
+  language: string;
   format: AudioFormat;
   rate: number;
   pitch: number;
@@ -29,6 +30,7 @@ export interface Voice {
 export interface VoicesResponse {
   piper: Voice[];
   espeak: Voice[];
+  coqui: Voice[];
 }
 
 export async function getVoices(): Promise<VoicesResponse> {
@@ -63,4 +65,23 @@ export async function phonemize(
   if (!res.ok) throw new Error(`phonemize: ${res.status}`);
   const data = await res.json();
   return data.phonemes;
+}
+
+export async function uploadVoiceRef(name: string, file: File): Promise<Voice> {
+  const fd = new FormData();
+  fd.append("name", name);
+  fd.append("file", file);
+  const res = await fetch("/api/voice-refs", { method: "POST", body: fd });
+  if (!res.ok) {
+    const detail = await res.text();
+    throw new Error(`upload: ${res.status} ${detail}`);
+  }
+  return res.json();
+}
+
+export async function deleteVoiceRef(name: string): Promise<void> {
+  const res = await fetch(`/api/voice-refs/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`delete: ${res.status}`);
 }

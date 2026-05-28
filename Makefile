@@ -4,7 +4,8 @@ COMPOSE ?= docker compose
 
 .PHONY: help build up down restart logs ps shell-backend shell-frontend \
         backend-logs frontend-logs clean rebuild health test-synthesize \
-        test-synthesize-es dev-backend dev-frontend list-voices download-voice
+        test-synthesize-es dev-backend dev-frontend list-voices download-voice \
+        upload-ref list-refs delete-ref test-clone
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "Targets:\n"} /^[a-zA-Z_-]+:.*##/ \
@@ -74,6 +75,25 @@ download-voice: ## Download a Piper voice into the running backend container. Us
 	@test -n "$(VOICE)" || (echo "usage: make download-voice VOICE=<lang>/<lang_country>/<voice>/<quality>"; exit 2)
 	$(COMPOSE) exec backend /app/scripts/download_voice.sh $(VOICE)
 	$(COMPOSE) restart backend
+
+upload-ref: ## Upload a reference voice clip for XTTS. Usage: make upload-ref NAME=my-voice FILE=sample.wav
+	@test -n "$(NAME)" -a -n "$(FILE)" || (echo "usage: make upload-ref NAME=<slug> FILE=<path>"; exit 2)
+	curl -fsS -F name=$(NAME) -F file=@$(FILE) http://localhost:10001/api/voice-refs && echo
+
+list-refs: ## List uploaded XTTS reference clips
+	curl -fsS http://localhost:10001/api/voice-refs | python3 -m json.tool
+
+delete-ref: ## Delete a reference clip. Usage: make delete-ref NAME=my-voice
+	@test -n "$(NAME)" || (echo "usage: make delete-ref NAME=<slug>"; exit 2)
+	curl -fsS -X DELETE http://localhost:10001/api/voice-refs/$(NAME) && echo
+
+test-clone: ## Smoke-test XTTS cloning. Usage: make test-clone NAME=my-voice
+	@test -n "$(NAME)" || (echo "usage: make test-clone NAME=<slug>"; exit 2)
+	curl -fsS -X POST http://localhost:10001/api/synthesize \
+		-H 'Content-Type: application/json' \
+		-d '{"text":"Hola, esta es una prueba de clonación de voz.","engine":"coqui","voice":"$(NAME)","language":"es","format":"wav","rate":175,"pitch":50,"volume":100,"ssml":false,"annotations":[]}' \
+		-o /tmp/test-clone.wav
+	@echo "Wrote /tmp/test-clone.wav ($$(stat -c%s /tmp/test-clone.wav) bytes)"
 
 dev-backend: ## Run backend locally without Docker (needs espeak-ng + ffmpeg + piper voices)
 	cd backend && VOICES_DIR=./voices uvicorn app.main:app --reload --host 0.0.0.0 --port 10001

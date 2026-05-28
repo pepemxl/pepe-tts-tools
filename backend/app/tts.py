@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Iterable
 
-from . import piper_engine
+from . import coqui_engine, piper_engine
 from .models import Annotation, AudioFormat, PhonemeAlphabet, SynthesisRequest
 
 ESPEAK_BIN = shutil.which("espeak-ng") or "espeak-ng"
@@ -102,9 +102,21 @@ async def _synthesize_piper(req: SynthesisRequest) -> bytes:
     )
 
 
+async def _synthesize_coqui(req: SynthesisRequest) -> bytes:
+    prepared = apply_annotations_text(req.text, req.annotations)
+    # XTTS's `speed` is a linear multiplier (1.0 default). Map the wpm
+    # slider the same way Piper does so the UI control stays consistent.
+    speed = req.rate / 175.0
+    return await asyncio.to_thread(
+        coqui_engine.synthesize, prepared, req.voice, req.language, speed
+    )
+
+
 async def synthesize(req: SynthesisRequest) -> bytes:
     if req.engine == "piper":
         wav_bytes = await _synthesize_piper(req)
+    elif req.engine == "coqui":
+        wav_bytes = await _synthesize_coqui(req)
     else:
         wav_bytes = await _synthesize_espeak(req)
 

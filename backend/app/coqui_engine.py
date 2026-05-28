@@ -1,0 +1,103 @@
+"""Coqui XTTS v2 voice-cloning engine.
+
+XTTS v2 is a zero-shot multilingual TTS that conditions on a short
+reference clip (`speaker_wav`) to clone the speaker's voice. We load
+the model once at startup (~1.5 GB into RAM) and reuse it across
+requests.
+
+License note: the upstream model is released under the Coqui Public
+Model License (CPML), which restricts use to non-commercial purposes.
+"""
+from __future__ import annotations
+
+import io
+import os
+import wave
+from pathlib import Path
+from threading import Lock
+
+import numpy as np
+from TTS.api import TTS
+
+VOICES_DIR = Path(os.environ.get("VOICES_DIR", "/voices"))
+REFS_DIR = VOICES_DIR / "refs"
+MODEL_NAME = "tts_models/multilingual/multi-dataset/xtts_v2"
+
+SUPPORTED_LANGUAGES = [
+    "es", "en", "fr", "de", "it", "pt", "pl", "tr",
+    "ru", "nl", "cs", "ar", "zh-cn", "hu", "ko", "ja", "hi",
+]
+
+_model: TTS | None = None
+_model_lock = Lock()
+
+
+class CoquiError(RuntimeError):
+    pass
+
+
+def _get_model() -> TTS:
+    global _model
+    with _model_lock:
+        if _model is None:
+            _model = TTS(MODEL_NAME, progress_bar=False, gpu=False)
+        return _model
+
+
+def preload() -> None:
+    """Warm the model so the first request isn't blocked on cold-load."""
+    try:
+        _get_model()
+    except Exception:
+        pass
+
+
+def list_refs() -> list[dict]:
+    """List reference clips available for cloning."""
+    if not REFS_DIR.exists():
+        return []
+    out: list[dict] = []
+    for wav in sorted(REFS_DIR.glob("*.wav")):
+        out.append({"code": wav.stem, "language": "", "name": wav.stem})
+    return out
+
+
+def ref_path(name: str) -> Path:
+    """Resolve a reference clip path; raises if not found."""
+    p = REFS_DIR / f"{name}.wav"
+    if not p.exists():
+        raise CoquiError(f"reference clip not found: {name}")
+    return p
+
+
+def synthesize(text: str, ref_name: str, language: str, speed: float = 1.0) -> bytes:
+    """Synthesize WAV bytes in the cloned voice. Run from a thread."""
+    if language not in SUPPORTED_LANGUAGES:
+        raise CoquiError(
+            f"language {language!r} not supported by XTTS v2 "
+            f"(supported: {', '.join(SUPPORTED_LANGUAGES)})"
+        )
+    ref = ref_path(ref_name)
+    tts = _get_model()
+    audio = tts.tts(
+        text=text,
+        speaker_wav=str(ref),
+        language=language,
+        speed=speed,
+    )
+    sample_rate = tts.synthesizer.output_sample_rate
+    return _to_wav_bytes(audio, sample_rate)
+
+
+def _to_wav_bytes(audio: list | np.ndarray, sample_rate: int) -> bytes:
+    arr = np.asarray(audio, dtype=np.float32)
+    # Clip to [-1, 1] and convert to int16 PCM.
+    arr = np.clip(arr, -1.0, 1.0)
+    pcm = (arr * 32767.0).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm.tobytes())
+    return buf.getvalue()

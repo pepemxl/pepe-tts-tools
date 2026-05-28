@@ -7,6 +7,7 @@ Containerized text-to-speech app with phoneme-level pronunciation control.
 - **Engines**:
   - [Piper](https://github.com/rhasspy/piper) — neural, natural-sounding (default). Ships with `es_MX-ald-medium` (Mexican Spanish) and `en_US-amy-medium`.
   - [espeak-ng](https://github.com/espeak-ng/espeak-ng) — formant synth with first-class phoneme markup and SSML, used when you need fine-grained pronunciation control or auto IPA generation.
+  - [Coqui XTTS v2](https://huggingface.co/coqui/XTTS-v2) — zero-shot **voice cloning**. Upload a 6–30 s reference clip and any text is synthesized in that voice. Multilingual (es, en, fr, de, it, pt, …).
 - **Output formats**: `wav`, `flac`, `ogg`, `webm`
 - **Annotations**: per-span pronunciation overrides — respellings for Piper, IPA / Kirshenbaum / internal phonemes for espeak.
 
@@ -18,7 +19,14 @@ docker compose up --build
 
 Then open <http://localhost:10002>. The FastAPI docs are at <http://localhost:10001/docs>.
 
-The first build downloads the bundled Piper voices (~130 MB total) from Hugging Face into the image.
+The first build downloads:
+
+- Piper voices (`es_MX-ald-medium`, `en_US-amy-medium`) — ~130 MB.
+- CPU-only PyTorch + Coqui XTTS v2 model — ~3.5 GB.
+
+Final backend image is ~4 GB. The container needs **at least 4 GB of available RAM** because XTTS loads ~1.5 GB into memory at startup.
+
+> **License note:** the XTTS v2 model is released under the [Coqui Public Model License](https://coqui.ai/cpml) — non-commercial use only. The Dockerfile sets `COQUI_TOS_AGREED=1` to accept it non-interactively. If you need commercial use, swap to an MIT-licensed cloner (OpenVoice v2 / F5-TTS).
 
 ## Architecture
 
@@ -28,8 +36,14 @@ The first build downloads the bundled Piper voices (~130 MB total) from Hugging 
 │  (host :10002)   │         │  (host :10001)               │
 └──────────────────┘         │   ├─ piper (onnxruntime)     │
                              │   ├─ espeak-ng (subprocess)  │
+                             │   ├─ coqui XTTS v2 (torch)   │
                              │   └─ ffmpeg (transcoding)    │
                              └──────────────────────────────┘
+                                          │
+                                          ▼
+                             named volumes:
+                               voice-refs  → /voices/refs (user clips)
+                               tts-cache   → XTTS model cache
 ```
 
 Both engines emit WAV; ffmpeg transcodes to flac (lossless), ogg/vorbis, or webm/opus.
@@ -56,11 +70,13 @@ Both engines emit WAV; ffmpeg transcodes to flac (lossless), ogg/vorbis, or webm
 
 Returns an audio stream with the requested MIME type.
 
-- `engine`: `"piper"` (default, neural) or `"espeak"` (phoneme/SSML control).
+- `engine`: `"piper"` (default), `"espeak"` (phoneme/SSML control), or `"coqui"` (voice cloning).
 - `voice`:
-  - For Piper: an ONNX filename stem found in the container's `/voices` dir (`es_MX-ald-medium`, `en_US-amy-medium`).
-  - For espeak: a language code (`es-mx`, `en`, …). `GET /api/voices` lists all of them.
-- `rate`: words-per-minute for espeak; for Piper it's mapped to `length_scale = 175 / rate` (higher rate = faster speech).
+  - Piper: ONNX filename stem in `/voices` (`es_MX-ald-medium`, …).
+  - espeak: language code (`es-mx`, `en`, …).
+  - coqui: name of a reference clip in `/voices/refs` (uploaded via the UI or `POST /api/voice-refs`).
+- `language`: coqui only — ISO code (`es`, `en`, `fr`, …).
+- `rate`: wpm for espeak; `length_scale = 175 / rate` for Piper; `speed = rate / 175` for coqui.
 - `pitch`, `volume`, `ssml`: espeak-only.
 
 ### `POST /api/phonemize`
@@ -74,13 +90,26 @@ Useful for pre-filling annotations from the UI.
 
 ### `GET /api/voices`
 
-Returns both engines' voice catalogs:
+Returns each engine's voice catalog:
 
 ```json
 {
   "piper":  [{ "code": "es_MX-ald-medium", "language": "es_MX", "name": "es_MX-ald-medium" }, …],
-  "espeak": [{ "code": "es-mx", "language": "es-mx", "name": "es-mx" }, …]
+  "espeak": [{ "code": "es-mx", "language": "es-mx", "name": "spanish-mexican" }, …],
+  "coqui":  [{ "code": "my-voice", "language": "", "name": "my-voice" }, …]
 }
+```
+
+### Voice-reference endpoints (XTTS only)
+
+- `GET /api/voice-refs` — list uploaded clips.
+- `POST /api/voice-refs` — multipart upload (`name=<slug>`, `file=<audio>`). The clip is normalized to mono 22 kHz WAV.
+- `DELETE /api/voice-refs/{name}` — delete a clip.
+
+From the CLI:
+
+```bash
+curl -F name=my-voice -F file=@sample.wav http://localhost:10001/api/voice-refs
 ```
 
 ## Annotation model
@@ -91,8 +120,22 @@ Each annotation is a `{text, phonemes, alphabet}` triple. The interpretation dep
 | --- | --- | --- |
 | `piper` | Literal respelling — `text` is substituted with `phonemes` before synthesis. The model phonemizes the substituted text normally. | `{"text": "tweet", "phonemes": "tuit", "alphabet": "respell"}` |
 | `espeak` | Phoneme transcription wrapped in `[[…]]` markup. | `{"text": "tomato", "phonemes": "təˈmɑːtoʊ", "alphabet": "ipa"}` |
+| `coqui` | Literal respelling (same as Piper). | `{"text": "wifi", "phonemes": "uifi", "alphabet": "respell"}` |
 
 Substitutions are applied longest-match-first so overlapping spans resolve deterministically. If you'd rather use full SSML, switch the engine to `espeak`, set `ssml: true`, and embed `<phoneme>` / `<prosody>` / `<break>` tags directly in `text`.
+
+## Voice cloning (Coqui XTTS) workflow
+
+1. Open the UI, pick **coqui XTTS (voice cloning)** in the Engine dropdown.
+2. In the **Reference clips** card, enter a short slug (e.g. `my-voice`), choose a clean 6–30 s audio file (any common format — WAV/FLAC/MP3/OGG), and click **Upload**. The file is normalized to mono 22 kHz WAV server-side.
+3. Pick the language matching the text you want to generate (XTTS is multilingual but the language code matters — `es` for Spanish, `en` for English, etc.).
+4. Type your text and synthesize.
+
+Tips:
+
+- The reference clip should be clean speech, single speaker, minimal background noise. Quality of the clone is bounded by the quality of the reference.
+- Uploaded clips persist in the `voice-refs` docker volume across `docker compose down` / `up`.
+- XTTS inference is CPU-only here and runs at roughly 2–5× realtime. For interactive use, consider switching to GPU by changing `gpu=False` to `gpu=True` in `backend/app/coqui_engine.py` and using an NVIDIA-enabled compose setup.
 
 ## Adding more Piper voices
 
@@ -119,6 +162,21 @@ To swap Piper for another neural engine (Coqui XTTS, Kokoro, …):
 
 1. Replace `pip install piper-tts` in `backend/Dockerfile`.
 2. Reimplement `backend/app/piper_engine.py` against the new engine's API — `synthesize(text, voice_name, length_scale) -> wav_bytes` is the contract that `tts.py` depends on.
+
+## Swapping the cloning engine
+
+The XTTS v2 model is non-commercial (CPML). To swap in an MIT-licensed cloner:
+
+1. Replace `coqui-tts` in `requirements.txt` and the model-preload step in the Dockerfile with the new engine's package and weights (e.g. OpenVoice v2 or F5-TTS).
+2. Reimplement `backend/app/coqui_engine.py` against the new engine. The contract that `tts.py` depends on is:
+
+   ```python
+   synthesize(text: str, ref_name: str, language: str, speed: float) -> wav_bytes
+   list_refs() -> list[dict]
+   preload() -> None
+   ```
+
+   Keep the same signatures and the rest of the app is unchanged.
 
 ## Development without Docker
 
