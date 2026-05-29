@@ -163,6 +163,81 @@ To swap Piper for another neural engine (Coqui XTTS, Kokoro, …):
 1. Replace `pip install piper-tts` in `backend/Dockerfile`.
 2. Reimplement `backend/app/piper_engine.py` against the new engine's API — `synthesize(text, voice_name, length_scale) -> wav_bytes` is the contract that `tts.py` depends on.
 
+## Batch synthesis from asset files
+
+Drop an asset file (a dictionary of words + phonemes, or a list of arbitrary phrases) into `LOCAL_DATA/assets/` and run the batch processor — audio files and a manifest land under `LOCAL_DATA/output/assets/<asset_stem>/`.
+
+```bash
+make init-local-data              # creates LOCAL_DATA/{assets,output/assets} + copies examples
+make up                           # if not running
+make process-assets               # process all asset files
+make process-asset NAME=spanish-words.json   # process one
+```
+
+The host's `./LOCAL_DATA` is bind-mounted into the backend container at `/data`, so the engines (Piper / espeak / XTTS) run inside Docker while reading/writing your local files.
+
+### Asset file format (JSON)
+
+```json
+{
+  "defaults": {
+    "engine": "espeak",      // espeak | piper | coqui
+    "voice": "es-mx",
+    "format": "wav",          // wav | flac | ogg | webm
+    "alphabet": "ipa",        // default alphabet for shorthand items
+    "rate": 175
+  },
+  "items": [
+    { "word": "tomate", "phonemes": "toˈmate" },
+    { "id": "city-mx", "word": "México", "phonemes": "ˈmexiko" },
+    { "id": "greeting-1", "text": "Buenos días, bienvenido al sistema." },
+    {
+      "id": "wifi-mx", "word": "wifi", "phonemes": "uifi",
+      "engine": "piper", "voice": "es_MX-ald-medium", "alphabet": "respell"
+    }
+  ]
+}
+```
+
+- `defaults` (optional): any `SynthesisRequest` field — applies to every item unless overridden.
+- `items[*]`: each item is one audio file. Shape:
+  - Shorthand: `{word, phonemes, alphabet?, id?}` — synthesizes `word`, with one annotation that overrides its pronunciation. This is the dictionary case.
+  - Full mode: `{id?, text, annotations?, engine?, voice?, …}` — same shape as the `/api/synthesize` body.
+- `id` becomes the output filename (`<id>.<format>`). If not set, we slugify `word` or `text`.
+- A bare JSON list `[ {...}, {...} ]` is also accepted (no defaults section).
+
+### Asset file format (CSV / TSV)
+
+The header row names the fields. Per-row overrides work the same as JSON.
+
+```csv
+word,phonemes,alphabet
+tomate,toˈmate,ipa
+México,ˈmexiko,ipa
+```
+
+### Output layout
+
+```
+LOCAL_DATA/
+├── assets/
+│   └── spanish-words.json
+└── output/
+    └── assets/
+        └── spanish-words/
+            ├── tomate.wav
+            ├── city-mx.wav
+            ├── wifi-mx.wav
+            ├── greeting-1.wav
+            └── manifest.json       # which items succeeded/failed, paths, errors
+```
+
+### API endpoints
+
+- `GET /api/batch/assets` — list asset filenames currently under `/data/assets`.
+- `POST /api/batch` with `{}` or `{"path": null}` — process the entire input dir.
+- `POST /api/batch` with `{"path": "spanish-words.json"}` — process one file (path is resolved relative to `/data/assets` and is sandboxed).
+
 ## Swapping the cloning engine
 
 The XTTS v2 model is non-commercial (CPML). To swap in an MIT-licensed cloner:

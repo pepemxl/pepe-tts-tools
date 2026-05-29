@@ -1,0 +1,32 @@
+{
+  "_comment": "Example asset file. Copy to LOCAL_DATA/assets/ and run `make process-assets`.",
+  "defaults": {
+    "engine": "espeak",
+    "voice": "es-mx",
+    "format": "wav",
+    "alphabet": "ipa",
+    "rate": 175
+  },
+  "items": [
+    { "word": "tomate",   "phonemes": "toˈmate" },
+    { "word": "México",   "phonemes": "ˈmexiko" },
+    { "word": "Oaxaca",   "phonemes": "waˈxaka" },
+    { "word": "tequila",  "phonemes": "teˈkila" },
+
+    {
+      "_comment": "Override engine/voice per item — here Piper + respelling for a loanword.",
+      "id": "wifi-mx",
+      "word": "wifi",
+      "phonemes": "uifi",
+      "engine": "piper",
+      "voice": "es_MX-ald-medium",
+      "alphabet": "respell"
+    },
+
+    {
+      "_comment": "Full text mode: arbitrary sentence, no annotation shorthand.",
+      "id": "greeting-1",
+      "text": "Buenos días, bienvenido al sistema."
+    }
+  ]
+}

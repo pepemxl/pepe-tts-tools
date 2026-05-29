@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import wave
 from pathlib import Path
 from threading import Lock
@@ -68,6 +69,24 @@ def ref_path(name: str) -> Path:
     if not p.exists():
         raise CoquiError(f"reference clip not found: {name}")
     return p
+
+
+# Match `c` immediately followed by e/é/i/í (any case). XTTS's phonemizer
+# is grapheme-driven, so rewriting `ce/ci/z` to `se/si/s` forces seseo
+# (Latin American /s/) where it would otherwise produce Castilian /θ/.
+_C_BEFORE_EI = re.compile(r"[cC](?=[eéiíEÉIÍ])")
+
+
+def _replace_soft_c(m: re.Match) -> str:
+    return "S" if m.group(0) == "C" else "s"
+
+
+def apply_seseo(text: str) -> str:
+    """Rewrite Spanish text so XTTS produces seseo (Mexican / Latin American)
+    instead of Castilian theta. Pure spelling substitution — no parser, so
+    proper nouns get rewritten too (Cervantes → Servantes); usually desired."""
+    text = _C_BEFORE_EI.sub(_replace_soft_c, text)
+    return text.replace("z", "s").replace("Z", "S")
 
 
 def synthesize(text: str, ref_name: str, language: str, speed: float = 1.0) -> bytes:

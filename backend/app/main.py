@@ -5,13 +5,16 @@ import os
 import re
 import tempfile
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from . import coqui_engine, piper_engine
+from pydantic import BaseModel
+
+from . import batch, coqui_engine, piper_engine
 from .models import (
     PhonemizeRequest,
     PhonemizeResponse,
@@ -168,3 +171,149 @@ async def delete_voice_ref(name: str) -> dict:
         raise HTTPException(404, "not found")
     path.unlink()
     return {"deleted": safe}
+
+
+EXT_BY_MIME = {
+    "audio/webm": "webm",
+    "audio/ogg": "ogg",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/wave": "wav",
+    "audio/flac": "flac",
+    "audio/mpeg": "mp3",
+    "audio/mp4": "m4a",
+    "audio/aac": "aac",
+}
+
+
+def _audio_ext(file: UploadFile) -> str:
+    """Pick a sensible extension from filename, falling back to MIME type."""
+    if file.filename:
+        suffix = Path(file.filename).suffix.lstrip(".").lower()
+        if suffix:
+            return suffix
+    mime = (file.content_type or "").split(";")[0].strip().lower()
+    return EXT_BY_MIME.get(mime, "bin")
+
+
+LOCAL_VOICE_EXTS = {".wav", ".webm", ".ogg", ".mp3", ".flac", ".m4a", ".aac"}
+_TIMESTAMP_SUFFIX = re.compile(r"_\d{6}_\d{6}$")
+
+
+def _local_voices_dir() -> Path:
+    return batch.DATA_DIR / "voices"
+
+
+@app.post("/api/local-voices")
+async def save_local_voice(
+    name: str = Form(...),
+    file: UploadFile = File(...),
+) -> dict:
+    """Archive an uploaded/recorded clip to /data/voices/<name>_YYMMDD_HHMMSS.<ext>.
+
+    Unlike /api/voice-refs, this preserves the original format (no ffmpeg
+    re-encode) and writes to the host-mounted LOCAL_DATA volume.
+    """
+    safe = _sanitize_ref_name(name)
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "empty upload")
+    if len(data) > MAX_REF_BYTES:
+        raise HTTPException(413, f"file exceeds {MAX_REF_BYTES} bytes")
+
+    voices_dir = _local_voices_dir()
+    voices_dir.mkdir(parents=True, exist_ok=True)
+
+    timestamp = datetime.now().strftime("%y%m%d_%H%M%S")
+    ext = _audio_ext(file)
+    filename = f"{safe}_{timestamp}.{ext}"
+    dest = voices_dir / filename
+    dest.write_bytes(data)
+    log.info("archived voice clip to %s (%d bytes)", dest, len(data))
+
+    return {"filename": filename, "path": str(dest), "bytes": len(data)}
+
+
+@app.get("/api/local-voices", response_model=list[str])
+async def list_local_voices() -> list[str]:
+    """List archived recordings in /data/voices/ that can be imported as refs."""
+    d = _local_voices_dir()
+    if not d.exists():
+        return []
+    return sorted(
+        p.name
+        for p in d.iterdir()
+        if p.is_file() and p.suffix.lower() in LOCAL_VOICE_EXTS
+    )
+
+
+class ImportLocalVoiceRequest(BaseModel):
+    filename: str
+    name: str | None = None
+
+
+@app.post("/api/voice-refs/import", response_model=VoiceInfo)
+async def import_local_voice(req: ImportLocalVoiceRequest) -> VoiceInfo:
+    """Copy + normalize a /data/voices/* file into /voices/refs/ as an XTTS reference."""
+    if "/" in req.filename or ".." in req.filename:
+        raise HTTPException(400, "filename must not contain path separators")
+    src = _local_voices_dir() / req.filename
+    if not src.exists() or not src.is_file():
+        raise HTTPException(404, f"not found: {req.filename}")
+    if src.suffix.lower() not in LOCAL_VOICE_EXTS:
+        raise HTTPException(400, f"unsupported audio extension: {src.suffix}")
+
+    if req.name:
+        name = _sanitize_ref_name(req.name)
+    else:
+        # Strip a "_YYMMDD_HHMMSS" suffix added by /api/local-voices.
+        stem = _TIMESTAMP_SUFFIX.sub("", src.stem)
+        name = _sanitize_ref_name(stem)
+
+    coqui_engine.REFS_DIR.mkdir(parents=True, exist_ok=True)
+    dest = coqui_engine.REFS_DIR / f"{name}.wav"
+    try:
+        await _run([
+            FFMPEG_BIN, "-y", "-i", str(src),
+            "-ac", "1", "-ar", "22050", "-c:a", "pcm_s16le",
+            str(dest),
+        ])
+    except TTSError as e:
+        raise HTTPException(400, f"could not decode audio: {e}")
+
+    log.info("imported %s -> %s", src, dest)
+    return VoiceInfo(code=name, language="", name=name)
+
+
+class BatchRequest(BaseModel):
+    path: str | None = None  # None = process the entire input dir
+    overrides: dict | None = None  # If set, replaces the asset's `defaults` block
+
+
+@app.get("/api/batch/assets", response_model=list[str])
+async def list_assets() -> list[str]:
+    """List asset files visible to the batch processor."""
+    if not batch.INPUT_DIR.exists():
+        return []
+    return sorted(
+        p.name
+        for p in batch.INPUT_DIR.iterdir()
+        if p.suffix.lower() in {".json", ".csv", ".tsv"}
+    )
+
+
+@app.post("/api/batch", response_model=list[batch.BatchResult])
+async def batch_endpoint(req: BatchRequest | None = None) -> list[batch.BatchResult]:
+    """Process one asset or every asset in DATA_DIR/assets."""
+    overrides = req.overrides if req else None
+    try:
+        if not req or not req.path:
+            return await batch.process_dir(overrides=overrides)
+        target = batch.resolve_safe(req.path)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not target.exists():
+        raise HTTPException(404, f"not found: {req.path}")
+    if target.is_dir():
+        return await batch.process_dir(target, overrides=overrides)
+    return [await batch.process_asset(target, overrides=overrides)]

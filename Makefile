@@ -5,7 +5,8 @@ COMPOSE ?= docker compose
 .PHONY: help build up down restart logs ps shell-backend shell-frontend \
         backend-logs frontend-logs clean rebuild health test-synthesize \
         test-synthesize-es dev-backend dev-frontend list-voices download-voice \
-        upload-ref list-refs delete-ref test-clone
+        upload-ref list-refs delete-ref test-clone \
+        process-assets process-asset list-assets init-local-data
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "Targets:\n"} /^[a-zA-Z_-]+:.*##/ \
@@ -94,6 +95,22 @@ test-clone: ## Smoke-test XTTS cloning. Usage: make test-clone NAME=my-voice
 		-d '{"text":"Hola, esta es una prueba de clonación de voz.","engine":"coqui","voice":"$(NAME)","language":"es","format":"wav","rate":175,"pitch":50,"volume":100,"ssml":false,"annotations":[]}' \
 		-o /tmp/test-clone.wav
 	@echo "Wrote /tmp/test-clone.wav ($$(stat -c%s /tmp/test-clone.wav) bytes)"
+
+init-local-data: ## Create LOCAL_DATA/{assets,output/assets} and copy example assets
+	mkdir -p LOCAL_DATA/assets LOCAL_DATA/output/assets
+	cp -n examples/spanish-words.json LOCAL_DATA/assets/ 2>/dev/null || true
+	cp -n examples/spanish-dict.csv  LOCAL_DATA/assets/ 2>/dev/null || true
+	@echo "LOCAL_DATA/assets/ is ready. Drop your .json/.csv files in there and run 'make process-assets'."
+
+list-assets: ## List asset files visible to the batch processor
+	curl -fsS http://localhost:10001/api/batch/assets | python3 -m json.tool
+
+process-assets: ## Process every asset file under LOCAL_DATA/assets
+	$(COMPOSE) exec backend python -m app.batch
+
+process-asset: ## Process a single asset. Usage: make process-asset NAME=spanish-words.json
+	@test -n "$(NAME)" || (echo "usage: make process-asset NAME=<filename-under-LOCAL_DATA/assets>"; exit 2)
+	$(COMPOSE) exec backend python -m app.batch $(NAME)
 
 dev-backend: ## Run backend locally without Docker (needs espeak-ng + ffmpeg + piper voices)
 	cd backend && VOICES_DIR=./voices uvicorn app.main:app --reload --host 0.0.0.0 --port 10001

@@ -104,6 +104,8 @@ async def _synthesize_piper(req: SynthesisRequest) -> bytes:
 
 async def _synthesize_coqui(req: SynthesisRequest) -> bytes:
     prepared = apply_annotations_text(req.text, req.annotations)
+    if req.seseo and req.language == "es":
+        prepared = coqui_engine.apply_seseo(prepared)
     # XTTS's `speed` is a linear multiplier (1.0 default). Map the wpm
     # slider the same way Piper does so the UI control stays consistent.
     speed = req.rate / 175.0

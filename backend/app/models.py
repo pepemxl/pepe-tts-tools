@@ -39,6 +39,10 @@ class SynthesisRequest(BaseModel):
     pitch: int = Field(50, ge=0, le=99, description="espeak only")
     volume: int = Field(100, ge=0, le=200, description="espeak only")
     ssml: bool = Field(False, description="espeak only: interpret text as SSML")
+    seseo: bool = Field(
+        False,
+        description="coqui+es only: rewrite ce/ci/z → se/si/s to force Latin American pronunciation",
+    )
     annotations: list[Annotation] = Field(default_factory=list)
 
 

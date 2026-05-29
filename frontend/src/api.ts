@@ -18,6 +18,7 @@ export interface SynthesisRequest {
   pitch: number;
   volume: number;
   ssml: boolean;
+  seseo: boolean;
   annotations: Annotation[];
 }
 
@@ -84,4 +85,88 @@ export async function deleteVoiceRef(name: string): Promise<void> {
     method: "DELETE",
   });
   if (!res.ok) throw new Error(`delete: ${res.status}`);
+}
+
+export interface LocalVoiceSaved {
+  filename: string;
+  path: string;
+  bytes: number;
+}
+
+export async function saveLocalVoice(
+  name: string,
+  file: File,
+): Promise<LocalVoiceSaved> {
+  const fd = new FormData();
+  fd.append("name", name);
+  fd.append("file", file);
+  const res = await fetch("/api/local-voices", { method: "POST", body: fd });
+  if (!res.ok) {
+    const detail = await res.text();
+    throw new Error(`save-local: ${res.status} ${detail}`);
+  }
+  return res.json();
+}
+
+export async function listLocalVoices(): Promise<string[]> {
+  const res = await fetch("/api/local-voices");
+  if (!res.ok) throw new Error(`list-local: ${res.status}`);
+  return res.json();
+}
+
+export async function importLocalVoice(
+  filename: string,
+  name?: string,
+): Promise<Voice> {
+  const res = await fetch("/api/voice-refs/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filename, name: name ?? null }),
+  });
+  if (!res.ok) {
+    const detail = await res.text();
+    throw new Error(`import: ${res.status} ${detail}`);
+  }
+  return res.json();
+}
+
+export interface BatchItemResult {
+  id: string;
+  path: string;
+  ok: boolean;
+  error: string | null;
+}
+
+export interface BatchResult {
+  asset: string;
+  output_dir: string;
+  total: number;
+  ok: number;
+  failed: number;
+  items: BatchItemResult[];
+}
+
+export async function listAssets(): Promise<string[]> {
+  const res = await fetch("/api/batch/assets");
+  if (!res.ok) throw new Error(`list assets: ${res.status}`);
+  return res.json();
+}
+
+export async function processBatch(
+  path: string | null,
+  overrides?: Partial<SynthesisRequest> | null,
+): Promise<BatchResult[]> {
+  const body: Record<string, unknown> = {};
+  if (path) body.path = path;
+  if (overrides) body.overrides = overrides;
+  const res = await fetch("/api/batch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await res.text();
+    throw new Error(`batch: ${res.status} ${detail}`);
+  }
+  return res.json();
 }
