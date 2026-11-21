@@ -7,6 +7,11 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - DATA_DIR=/data
+      # Automatic translation (Voice Studio). Read from your shell or from a
+      # git-ignored `.env` next to this file; empty = translation disabled.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - TRANSLATE_MODEL=${TRANSLATE_MODEL:-claude-opus-5-5}
+      - TRANSLATE_EFFORT=${TRANSLATE_EFFORT:-low}
     volumes:
       - voice-refs:/voices/refs
       - tts-cache:/root/.local/share/tts

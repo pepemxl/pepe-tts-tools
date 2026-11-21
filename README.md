@@ -70,7 +70,8 @@ Both engines emit WAV; ffmpeg transcodes to flac (lossless), ogg/vorbis, or webm
 
 Returns an audio stream with the requested MIME type.
 
-- `engine`: `"piper"` (default), `"espeak"` (phoneme/SSML control), or `"coqui"` (voice cloning).
+- `engine`: `"piper"` (default), `"espeak"` (phoneme/SSML control), `"coqui"` (voice cloning from one clip) or `"profile"` (Voice Studio profile).
+- `modulation` (optional, any engine): pitch/tempo/EQ post-processing — see [Voice Studio](#voice-studio-record--modulate--speak-any-language).
 - `voice`:
   - Piper: ONNX filename stem in `/voices` (`es_MX-ald-medium`, …).
   - espeak: language code (`es-mx`, `en`, …).
@@ -136,6 +137,53 @@ Tips:
 - The reference clip should be clean speech, single speaker, minimal background noise. Quality of the clone is bounded by the quality of the reference.
 - Uploaded clips persist in the `voice-refs` docker volume across `docker compose down` / `up`.
 - XTTS inference is CPU-only here and runs at roughly 2–5× realtime. For interactive use, consider switching to GPU by changing `gpu=False` to `gpu=True` in `backend/app/coqui_engine.py` and using an NVIDIA-enabled compose setup.
+
+## Voice Studio (record → modulate → speak any language)
+
+The **🎙 Voice Studio** tab (default) is an ElevenLabs-style workflow built on XTTS v2:
+
+1. **Profile** — create a voice profile (e.g. `Mi voz`). Profiles live on the host in `LOCAL_DATA/profiles/<id>/` (`profile.json` + `takes/*.wav`).
+2. **Record** — read the guided prompts (varied intonation, Spanish/English) with a live level meter and clipping warning, or upload existing audio. Every take is trimmed, high-passed and loudness-normalized (`loudnorm`, mono 22.05 kHz). XTTS conditions on **all** takes; aim for 30–90 s in total.
+3. **Modulate** — pitch (±12 semitones), formant preservation (rubberband), tempo, bass/treble, gain and XTTS expressiveness (`temperature`), plus presets. *Preview* applies the settings to one of your takes instantly (no cloning) for A/B listening. The pitch shift can be applied:
+   - `stage: "post"` — to the generated audio (fast; best for small shifts), or
+   - `stage: "reference"` — to the reference takes, so XTTS generates the modulated voice natively (more natural for large shifts; shifted refs are cached).
+4. **Generate** — one row per language (17 XTTS languages). Write one source text and click **Translate** (or **Translate & generate all**) to fill every row automatically, or edit rows by hand; generate one by one or all at once, download in wav/flac/ogg/webm.
+
+### Automatic translation
+
+Translation uses the Claude API (`claude-opus-5-5`, structured JSON output, one request for all target languages). Translations are written *to be spoken*: natural phrasing, symbols/units spelled out, names kept; Spanish targets Mexican Spanish. An optional tone hint (`"informal, para niños"`) is passed along. Results are cached in memory.
+
+Enable it by giving the backend a key — in your shell or a git-ignored `.env` next to `docker-compose.yml`:
+
+```bash
+echo 'ANTHROPIC_API_KEY=sk-ant-...' >> .env
+make up            # recreates the backend with the new env
+```
+
+Optional: `TRANSLATE_MODEL` (default `claude-opus-5-5`) and `TRANSLATE_EFFORT` (`low` default; `medium`/`high` for long or nuanced texts). Without a key, the UI shows translation as disabled and manual rows keep working. API calls are billed to your Anthropic account.
+
+Speaker latents are cached per set of takes, so generating the same voice in several languages only pays the conditioning cost once.
+
+### Voice Studio API
+
+| Method & path | Purpose |
+| --- | --- |
+| `GET /api/studio/info` | Languages, recording prompts, sample texts, presets, rubberband availability |
+| `GET/POST /api/profiles` | List / create (`{name, language}`) |
+| `GET/PATCH/DELETE /api/profiles/{id}` | Read / update (`modulation`, `language`, `seseo`, `temperature`, `name`) / delete |
+| `POST /api/profiles/{id}/takes` | Multipart `file` (+ `prompt`, `language`) — add a take |
+| `GET /api/profiles/{id}/takes/{take}/audio` | Normalized take (WAV) |
+| `DELETE /api/profiles/{id}/takes/{take}` | Remove a take |
+| `POST /api/profiles/{id}/takes/{take}/preview` | Body: `Modulation` — modulated take, instant |
+| `POST /api/profiles/{id}/synthesize` | `{text, language?, format, temperature?, modulation?, translate?, source_language?, style?}` → audio. With `translate: true` the text is first translated into `language`; the spoken text comes back URL-encoded in `X-Spoken-Text` |
+| `POST /api/translate` | `{text, target_languages[], source_language?, style?}` → `{source_language, translations: {code: text}}` (503 if no key) |
+
+Profiles are also a regular engine: `POST /api/synthesize` and batch assets accept `"engine": "profile", "voice": "<profile-id>", "language": "en"`, and any engine accepts an optional `modulation` object:
+
+```json
+{ "pitch_semitones": -2, "preserve_formants": true, "tempo": 1.0,
+  "gain_db": 0, "bass_db": 3, "treble_db": 0, "stage": "post" }
+```
 
 ## Adding more Piper voices
 

@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse
 
 from pydantic import BaseModel
 
-from . import batch, coqui_engine, piper_engine
+from . import audio_fx, batch, coqui_engine, piper_engine, studio_routes, voice_studio
 from .models import (
     PhonemizeRequest,
     PhonemizeResponse,
@@ -56,7 +56,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="pepe-tts-tools", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="pepe-tts-tools", version="0.4.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -64,6 +64,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(studio_routes.router)
 
 
 @app.get("/api/health")
@@ -82,6 +83,10 @@ async def voices() -> VoicesResponse:
         piper=[VoiceInfo(**v) for v in piper_engine.list_voices()],
         espeak=espeak,
         coqui=[VoiceInfo(**v) for v in coqui_engine.list_refs()],
+        profile=[
+            VoiceInfo(code=p.id, language=p.language, name=p.name)
+            for p in voice_studio.list_profiles()
+        ],
     )
 
 
@@ -98,7 +103,11 @@ async def phonemize_endpoint(req: PhonemizeRequest) -> PhonemizeResponse:
 async def synthesize_endpoint(req: SynthesisRequest) -> StreamingResponse:
     try:
         audio = await synthesize(req)
-    except (TTSError, piper_engine.PiperError, coqui_engine.CoquiError) as e:
+    except voice_studio.ProfileNotFound as e:
+        raise HTTPException(404, str(e))
+    except (voice_studio.ProfileError, coqui_engine.CoquiError) as e:
+        raise HTTPException(400, str(e))
+    except (TTSError, piper_engine.PiperError, audio_fx.AudioFxError) as e:
         log.exception("synthesis failed")
         raise HTTPException(500, str(e))
 

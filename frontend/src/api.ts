@@ -170,3 +170,194 @@ export async function processBatch(
   }
   return res.json();
 }
+
+// ------------------------------------------------------------ Voice Studio
+
+export interface Modulation {
+  pitch_semitones: number;
+  preserve_formants: boolean;
+  tempo: number;
+  gain_db: number;
+  bass_db: number;
+  treble_db: number;
+  stage: "post" | "reference";
+}
+
+export const NEUTRAL_MODULATION: Modulation = {
+  pitch_semitones: 0,
+  preserve_formants: true,
+  tempo: 1,
+  gain_db: 0,
+  bass_db: 0,
+  treble_db: 0,
+  stage: "post",
+};
+
+export interface Take {
+  id: string;
+  duration_sec: number;
+  prompt: string | null;
+  language: string | null;
+  created_at: string;
+}
+
+export interface VoiceProfile {
+  id: string;
+  name: string;
+  description: string;
+  language: string;
+  seseo: boolean;
+  temperature: number;
+  modulation: Modulation;
+  takes: Take[];
+  total_seconds: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudioInfo {
+  languages: string[];
+  prompts: Record<string, string[]>;
+  sample_texts: Record<string, string>;
+  presets: Record<string, Modulation>;
+  rubberband: boolean;
+  recommended_total_seconds: [number, number];
+  min_take_seconds: number;
+  translation: { available: boolean; provider: string; model: string };
+}
+
+export interface TranslateResult {
+  source_language: string;
+  translations: Record<string, string>;
+}
+
+export async function translateText(body: {
+  text: string;
+  target_languages: string[];
+  source_language?: string | null;
+  style?: string | null;
+}): Promise<TranslateResult> {
+  const res = await fetch("/api/translate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return json(res, "translate");
+}
+
+async function json<T>(res: Response, what: string): Promise<T> {
+  if (!res.ok) {
+    let detail = await res.text();
+    try {
+      detail = JSON.parse(detail).detail ?? detail;
+    } catch {
+      /* plain text */
+    }
+    throw new Error(`${what}: ${res.status} ${detail}`);
+  }
+  return res.json();
+}
+
+async function blob(res: Response, what: string): Promise<Blob> {
+  if (!res.ok) await json(res, what);
+  return res.blob();
+}
+
+const pid = (id: string) => `/api/profiles/${encodeURIComponent(id)}`;
+
+export async function getStudioInfo(): Promise<StudioInfo> {
+  return json(await fetch("/api/studio/info"), "studio info");
+}
+
+export async function listProfiles(): Promise<VoiceProfile[]> {
+  return json(await fetch("/api/profiles"), "profiles");
+}
+
+export async function createProfile(
+  name: string,
+  language: string,
+  description = "",
+): Promise<VoiceProfile> {
+  const res = await fetch("/api/profiles", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, language, description }),
+  });
+  return json(res, "create profile");
+}
+
+export async function updateProfile(
+  id: string,
+  patch: Partial<
+    Pick<VoiceProfile, "name" | "description" | "language" | "seseo" | "temperature" | "modulation">
+  >,
+): Promise<VoiceProfile> {
+  const res = await fetch(pid(id), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  return json(res, "update profile");
+}
+
+export async function deleteProfile(id: string): Promise<void> {
+  await json(await fetch(pid(id), { method: "DELETE" }), "delete profile");
+}
+
+export async function addTake(
+  id: string,
+  audio: Blob,
+  filename: string,
+  prompt: string,
+  language: string,
+): Promise<VoiceProfile> {
+  const fd = new FormData();
+  fd.append("file", audio, filename);
+  fd.append("prompt", prompt);
+  fd.append("language", language);
+  return json(await fetch(`${pid(id)}/takes`, { method: "POST", body: fd }), "add take");
+}
+
+export async function deleteTake(id: string, takeId: string): Promise<VoiceProfile> {
+  return json(
+    await fetch(`${pid(id)}/takes/${takeId}`, { method: "DELETE" }),
+    "delete take",
+  );
+}
+
+export function takeAudioUrl(id: string, takeId: string): string {
+  return `${pid(id)}/takes/${takeId}/audio`;
+}
+
+export async function previewTake(
+  id: string,
+  takeId: string,
+  mod: Modulation,
+): Promise<Blob> {
+  const res = await fetch(`${pid(id)}/takes/${takeId}/preview`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(mod),
+  });
+  return blob(res, "preview");
+}
+
+export async function synthesizeProfile(
+  id: string,
+  body: {
+    text: string;
+    language: string;
+    format: AudioFormat;
+    rate?: number;
+    seseo?: boolean;
+    temperature?: number;
+    modulation?: Modulation | null;
+  },
+): Promise<Blob> {
+  const res = await fetch(`${pid(id)}/synthesize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return blob(res, "synthesize");
+}
