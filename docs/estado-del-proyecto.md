@@ -87,7 +87,8 @@ Dos pestañas: **🎙 Voice Studio** (`VoiceStudio.tsx`: perfil → grabar → t
 4. **Rendimiento de XTTS**: solo CPU (entre 2 y 5 veces el tiempo real). Hay una opción de GPU documentada, pero no está configurada.
 5. **Licencia**: XTTS v2 usa la CPML, que no permite uso comercial. Si se necesita, habría que migrar a OpenVoice v2 o F5-TTS.
 6. **Seguridad**: CORS abierto (`*`) y sin autenticación. Es aceptable en local, pero no para exponerlo en red.
-7. **Recursos**: la imagen del backend pesa ~4 GB y necesita ≥4 GB de RAM.
+7. ~~Archivos de `LOCAL_DATA/` creados como root~~ — resuelto: el backend corre con tu UID/GID (`scripts/entrypoint.sh`) y repara la propiedad al arrancar.
+8. **Recursos**: la imagen del backend pesa ~4 GB y necesita ≥4 GB de RAM.
 
 ## Historial
 

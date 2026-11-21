@@ -224,6 +224,10 @@ make process-asset NAME=spanish-words.json   # process one
 
 The host's `./LOCAL_DATA` is bind-mounted into the backend container at `/data`, so the engines (Piper / espeak / XTTS) run inside Docker while reading/writing your local files.
 
+### File ownership
+
+The backend runs as **your user**, not root, so everything it writes to `LOCAL_DATA/` (profiles, takes, batch output, archived recordings) is yours. `backend/scripts/entrypoint.sh` starts as root only to hand the writable paths to `APP_UID:APP_GID` — fixing files left root-owned by older versions — and then drops privileges. The Makefile exports your `id -u` / `id -g` and runs `exec` commands (`make process-assets`, …) as you. With plain `docker compose`, the IDs default to `1000`; if yours differ, run `APP_UID=$(id -u) APP_GID=$(id -g) docker compose up -d`, or use `docker compose exec --user "$(id -u):$(id -g)" backend …` for one-off commands.
+
 ### Asset file format (JSON)
 
 ```json

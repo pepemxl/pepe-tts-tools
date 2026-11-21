@@ -7,6 +7,10 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - DATA_DIR=/data
+      # Files the backend writes to ./LOCAL_DATA belong to this user. The
+      # Makefile exports your `id -u`/`id -g`; plain `docker compose` uses 1000.
+      - APP_UID=${APP_UID:-1000}
+      - APP_GID=${APP_GID:-1000}
       # Automatic translation (Voice Studio). Read from your shell or from a
       # git-ignored `.env` next to this file; empty = translation disabled.
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
@@ -14,7 +18,7 @@ services:
       - TRANSLATE_EFFORT=${TRANSLATE_EFFORT:-low}
     volumes:
       - voice-refs:/voices/refs
-      - tts-cache:/root/.local/share/tts
+      - tts-cache:/opt/tts
       - ./LOCAL_DATA:/data
       # Bind-mount the source so `docker compose restart backend` picks up
       # edits without a full image rebuild.
