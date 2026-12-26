@@ -28,7 +28,7 @@ Construir un servicio tipo ElevenLabs para crear herramientas TTS con **la voz p
 | Traducción automática por idioma (Claude API, `/api/translate`, “traducir y generar todo”) | ✅ Implementado, probado con el SDK real y la API simulada; **falta probar con una API key** |
 | Listas de palabras de 1.º a 6.º grado (JSON) | 🟡 Generadas, sin procesar a audio |
 | Pruebas automatizadas | ❌ No existen |
-| Documentación en `docs/` | 🟡 Recién iniciada (este archivo) |
+| Documentación en `docs/` | 🟡 En curso (este archivo y [clonadores de voz](clonadores-de-voz.md)) |
 
 ## Componentes
 
@@ -85,7 +85,7 @@ Dos pestañas: **🎙 Voice Studio** (`VoiceStudio.tsx`: perfil → grabar → t
 2. **Unificar los scripts `_gen_words_*`**: hay seis casi idénticos, uno por grado. Conviene uno solo que reciba parámetros y que viva en el repositorio (ahora están en `LOCAL_DATA/`, que git ignora).
 3. **Pruebas**: no hay pruebas unitarias ni de integración. Las prioridades serían las anotaciones (`apply_annotations_*`), el seseo, `batch._build_request` y `resolve_safe` (sandbox de rutas).
 4. **Rendimiento de XTTS**: solo CPU (entre 2 y 5 veces el tiempo real). Hay una opción de GPU documentada, pero no está configurada.
-5. **Licencia**: XTTS v2 usa la CPML, que no permite uso comercial. Si se necesita, habría que migrar a OpenVoice v2 o F5-TTS.
+5. **Licencia**: XTTS v2 usa la CPML, que no permite uso comercial. Si se necesita, el candidato es Qwen3-TTS (Apache 2.0, incluye español); F5-TTS no sirve porque sus pesos son CC-BY-NC. Ver [comparativa de clonadores](clonadores-de-voz.md).
 6. **Seguridad**: CORS abierto (`*`) y sin autenticación. Es aceptable en local, pero no para exponerlo en red.
 7. ~~Archivos de `LOCAL_DATA/` creados como root~~ — resuelto: el backend corre con tu UID/GID (`scripts/entrypoint.sh`) y repara la propiedad al arrancar.
 8. **Recursos**: la imagen del backend pesa ~4 GB y necesita ≥4 GB de RAM.

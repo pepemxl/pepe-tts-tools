@@ -26,7 +26,7 @@ The first build downloads:
 
 Final backend image is ~4 GB. The container needs **at least 4 GB of available RAM** because XTTS loads ~1.5 GB into memory at startup.
 
-> **License note:** the XTTS v2 model is released under the [Coqui Public Model License](https://coqui.ai/cpml) — non-commercial use only. The Dockerfile sets `COQUI_TOS_AGREED=1` to accept it non-interactively. If you need commercial use, swap to an MIT-licensed cloner (OpenVoice v2 / F5-TTS).
+> **License note:** the XTTS v2 model is released under the [Coqui Public Model License](https://coqui.ai/cpml) — non-commercial use only. The Dockerfile sets `COQUI_TOS_AGREED=1` to accept it non-interactively. If you need commercial use, see [Swapping the cloning engine](#swapping-the-cloning-engine).
 
 ## Architecture
 
@@ -292,9 +292,9 @@ LOCAL_DATA/
 
 ## Swapping the cloning engine
 
-The XTTS v2 model is non-commercial (CPML). To swap in an MIT-licensed cloner:
+The XTTS v2 model is non-commercial (CPML). To swap in a cloner whose license allows commercial use:
 
-1. Replace `coqui-tts` in `requirements.txt` and the model-preload step in the Dockerfile with the new engine's package and weights (e.g. OpenVoice v2 or F5-TTS).
+1. Replace `coqui-tts` in `requirements.txt` and the model-preload step in the Dockerfile with the new engine's package and weights (e.g. Qwen3-TTS *Base*, Apache 2.0, or OpenVoice v2, MIT). Avoid F5-TTS for commercial use: its code is MIT, but its pretrained weights are CC-BY-NC. See the [voice cloner comparison](docs/clonadores-de-voz.md) (in Spanish).
 2. Reimplement `backend/app/coqui_engine.py` against the new engine. The contract that `tts.py` depends on is:
 
    ```python
