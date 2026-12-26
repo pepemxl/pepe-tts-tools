@@ -1,24 +1,26 @@
 """Synthesis orchestration.
 
-Two engines are supported:
+Engines:
 - `piper`: neural, natural-sounding voices (default). Annotations become
   literal text substitutions ("respellings").
 - `espeak`: formant synth, but supports inline phoneme markup and SSML.
   Annotations become `[[phoneme]]` markup in the chosen alphabet.
+- `coqui`: XTTS v2 cloning from a single reference clip.
+- `profile`: XTTS v2 cloning from a Voice Studio profile (several takes,
+  saved modulation and settings — see `voice_studio`).
 
-ffmpeg handles format conversion from the WAV that both engines emit.
+Every engine emits WAV; `audio_fx` applies the optional modulation and
+transcodes to the requested format in a single ffmpeg pass.
 """
 from __future__ import annotations
 
 import asyncio
 import re
 import shutil
-import tempfile
-from pathlib import Path
 from typing import Iterable
 
-from . import coqui_engine, piper_engine
-from .models import Annotation, AudioFormat, PhonemeAlphabet, SynthesisRequest
+from . import audio_fx, coqui_engine, piper_engine, voice_studio
+from .models import Annotation, PhonemeAlphabet, SynthesisRequest
 
 ESPEAK_BIN = shutil.which("espeak-ng") or "espeak-ng"
 FFMPEG_BIN = shutil.which("ffmpeg") or "ffmpeg"
@@ -114,36 +116,42 @@ async def _synthesize_coqui(req: SynthesisRequest) -> bytes:
     )
 
 
+async def _synthesize_profile(req: SynthesisRequest) -> tuple[bytes, list[str]]:
+    """Clone with a profile; return (wav, post-processing filters)."""
+    profile = voice_studio.get_profile(req.voice)
+    mod = req.modulation or profile.modulation
+    refs = await voice_studio.reference_paths(profile, mod)
+
+    prepared = apply_annotations_text(req.text, req.annotations)
+    if (req.seseo or profile.seseo) and req.language == "es":
+        prepared = coqui_engine.apply_seseo(prepared)
+    wav = await asyncio.to_thread(
+        coqui_engine.synthesize_refs,
+        prepared, refs, req.language, req.rate / 175.0,
+        req.temperature if req.temperature is not None else profile.temperature,
+    )
+    sr, _ = audio_fx.wav_info(wav)
+    # Pitch already baked into the references for stage="reference".
+    filters = audio_fx.build_filters(mod, sr, pitch=mod.stage != "reference")
+    return wav, filters
+
+
 async def synthesize(req: SynthesisRequest) -> bytes:
-    if req.engine == "piper":
-        wav_bytes = await _synthesize_piper(req)
-    elif req.engine == "coqui":
-        wav_bytes = await _synthesize_coqui(req)
+    if req.engine == "profile":
+        wav_bytes, filters = await _synthesize_profile(req)
     else:
-        wav_bytes = await _synthesize_espeak(req)
+        if req.engine == "piper":
+            wav_bytes = await _synthesize_piper(req)
+        elif req.engine == "coqui":
+            wav_bytes = await _synthesize_coqui(req)
+        else:
+            wav_bytes = await _synthesize_espeak(req)
+        filters = []
+        if req.modulation is not None:
+            sr, _ = audio_fx.wav_info(wav_bytes)
+            filters = audio_fx.build_filters(req.modulation, sr)
 
-    if req.format == "wav":
-        return wav_bytes
-
-    with tempfile.TemporaryDirectory() as tmp:
-        wav_path = Path(tmp) / "in.wav"
-        wav_path.write_bytes(wav_bytes)
-        out_path = Path(tmp) / f"out.{req.format}"
-        ff = [FFMPEG_BIN, "-y", "-i", str(wav_path)]
-        ff += _ffmpeg_codec_args(req.format)
-        ff.append(str(out_path))
-        await _run(ff)
-        return out_path.read_bytes()
-
-
-def _ffmpeg_codec_args(fmt: AudioFormat) -> list[str]:
-    if fmt == "flac":
-        return ["-c:a", "flac"]
-    if fmt == "ogg":
-        return ["-c:a", "libvorbis", "-q:a", "5"]
-    if fmt == "webm":
-        return ["-c:a", "libopus", "-b:a", "96k", "-f", "webm"]
-    return []
+    return await audio_fx.render(wav_bytes, req.format, filters)
 
 
 async def phonemize(text: str, voice: str, alphabet: PhonemeAlphabet) -> str:

@@ -5,8 +5,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     VOICES_DIR=/voices \
     COQUI_TOS_AGREED=1 \
-    HF_HOME=/root/.cache/huggingface \
-    TTS_HOME=/root/.local/share/tts
+    HF_HOME=/opt/hf-cache \
+    TTS_HOME=/opt/tts \
+    HOME=/tmp \
+    NUMBA_CACHE_DIR=/tmp/numba-cache \
+    MPLCONFIGDIR=/tmp/matplotlib
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         espeak-ng \
@@ -29,7 +32,7 @@ RUN pip install -r requirements.txt
 
 # Pre-download Piper voices.
 COPY scripts ./scripts
-RUN chmod +x scripts/download_voice.sh && \
+RUN chmod +x scripts/*.sh && \
     scripts/download_voice.sh es/es_MX/ald/medium && \
     scripts/download_voice.sh en/en_US/amy/medium
 
@@ -46,6 +49,10 @@ COPY app ./app
 # /voices/refs holds user-uploaded reference clips. Pre-create so volume
 # mounts inherit ownership.
 RUN mkdir -p /voices/refs
+
+# The app runs as the host user (APP_UID/APP_GID), not root — see
+# scripts/entrypoint.sh. It fixes ownership of the writable paths at start.
+ENTRYPOINT ["/app/scripts/entrypoint.sh"]
 
 EXPOSE 8000
 

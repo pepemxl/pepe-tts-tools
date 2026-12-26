@@ -337,3 +337,278 @@ code {
   border-radius: 3px;
   font-size: 0.92em;
 }
+
+/* ------------------------------------------------------------ tabs */
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs button {
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.tabs button.active {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------- voice studio */
+
+.studio-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+}
+
+.studio-row > select,
+.studio-row > input {
+  flex: 1;
+  min-width: 180px;
+}
+
+.warn {
+  color: #f7c948;
+}
+
+.ok {
+  color: #6ee7a3;
+}
+
+.prompt-box {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #11141b;
+  padding: 16px;
+  margin: 12px 0;
+}
+
+.prompt-box textarea {
+  width: 100%;
+}
+
+.prompt-meta {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.prompt-text {
+  font-size: 22px;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+
+.prompt-nav {
+  display: flex;
+  gap: 8px;
+}
+
+.meter {
+  height: 10px;
+  background: #0c0e13;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+  margin: 8px 0;
+}
+
+.meter.thin {
+  height: 6px;
+}
+
+.meter-fill {
+  height: 100%;
+  transition: width 60ms linear;
+}
+
+.meter-fill.low {
+  background: #f7c948;
+}
+
+.meter-fill.good {
+  background: #6ee7a3;
+}
+
+.meter-fill.hot {
+  background: var(--danger);
+}
+
+.take-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.take-list li {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.take-list audio {
+  margin: 4px 0 0;
+  height: 36px;
+}
+
+.take-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.take-prompt {
+  font-size: 13px;
+  margin: 4px 0;
+}
+
+.small-btn {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.chip {
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+.chip.static {
+  background: #232733;
+  border: 1px solid var(--border);
+  display: inline-block;
+}
+
+.slider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px 22px;
+}
+
+.slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+}
+
+.slider-value {
+  color: var(--fg);
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+
+button.link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  padding: 0 0 0 6px;
+}
+
+.stage-choice {
+  margin-top: 14px;
+}
+
+.stage-choice label.inline {
+  margin-top: 6px;
+}
+
+.studio-settings {
+  margin-top: 14px;
+  align-items: end;
+}
+
+.preview-box {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 6px;
+}
+
+.ab-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.ab-grid audio {
+  margin: 4px 0 0;
+}
+
+.gen-row {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.gen-row textarea {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.gen-head,
+.gen-actions,
+.gen-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gen-head {
+  justify-content: space-between;
+}
+
+.gen-result {
+  margin-top: 8px;
+}
+
+.gen-result audio {
+  flex: 1;
+  margin: 0;
+}
+
+.gen-result a {
+  color: var(--accent);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .ab-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.translate-box {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 12px 0 16px;
+  background: #11141b;
+}
+
+.translate-box textarea {
+  width: 100%;
+}

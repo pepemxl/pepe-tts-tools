@@ -18,6 +18,7 @@ import {
   synthesize,
   uploadVoiceRef,
 } from "./api";
+import VoiceStudio from "./VoiceStudio";
 
 const FORMATS: AudioFormat[] = ["wav", "flac", "ogg", "webm"];
 const ENGINES: Engine[] = ["piper", "espeak", "coqui"];
@@ -68,7 +69,13 @@ const ENGINE_LABEL: Record<Engine, string> = {
   coqui: "coqui XTTS (voice cloning)",
 };
 
+type Tab = "studio" | "synth";
+
 export default function App() {
+  const [tab, setTab] = useState<Tab>(
+    () => (localStorage.getItem("app.tab") as Tab | null) ?? "studio",
+  );
+  useEffect(() => localStorage.setItem("app.tab", tab), [tab]);
   const [engine, setEngine] = useState<Engine>("piper");
   const [text, setText] = useState(
     "Hola, esto es una prueba de síntesis de voz en español mexicano.",
@@ -459,8 +466,19 @@ export default function App() {
         <p className="subtitle">
           Text-to-speech with phoneme control and voice cloning
         </p>
+        <nav className="tabs">
+          <button type="button" className={tab === "studio" ? "active" : ""} onClick={() => setTab("studio")}>
+            🎙 Voice Studio
+          </button>
+          <button type="button" className={tab === "synth" ? "active" : ""} onClick={() => setTab("synth")}>
+            Synthesizer &amp; batch
+          </button>
+        </nav>
       </header>
 
+      {tab === "studio" && <VoiceStudio />}
+
+      {tab === "synth" && (<>
       <form onSubmit={onSubmit}>
         <section className="card">
           <label>
@@ -971,6 +989,7 @@ export default function App() {
           </div>
         )}
       </section>
+      </>)}
     </div>
   );
 }

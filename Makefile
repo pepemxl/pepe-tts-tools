@@ -1,5 +1,12 @@
 COMPOSE ?= docker compose
 
+# Run the backend (and `exec` commands) as you, so files it writes under
+# LOCAL_DATA/ are owned by your user instead of root.
+APP_UID ?= $(shell id -u)
+APP_GID ?= $(shell id -g)
+export APP_UID APP_GID
+AS_USER = --user $(APP_UID):$(APP_GID)
+
 .DEFAULT_GOAL := help
 
 .PHONY: help build up down restart logs ps shell-backend shell-frontend \
@@ -106,11 +113,11 @@ list-assets: ## List asset files visible to the batch processor
 	curl -fsS http://localhost:10001/api/batch/assets | python3 -m json.tool
 
 process-assets: ## Process every asset file under LOCAL_DATA/assets
-	$(COMPOSE) exec backend python -m app.batch
+	$(COMPOSE) exec $(AS_USER) backend python -m app.batch
 
 process-asset: ## Process a single asset. Usage: make process-asset NAME=spanish-words.json
 	@test -n "$(NAME)" || (echo "usage: make process-asset NAME=<filename-under-LOCAL_DATA/assets>"; exit 2)
-	$(COMPOSE) exec backend python -m app.batch $(NAME)
+	$(COMPOSE) exec $(AS_USER) backend python -m app.batch $(NAME)
 
 dev-backend: ## Run backend locally without Docker (needs espeak-ng + ffmpeg + piper voices)
 	cd backend && VOICES_DIR=./voices uvicorn app.main:app --reload --host 0.0.0.0 --port 10001
