@@ -2,6 +2,13 @@ services:
   backend:
     build: ./backend
     container_name: tts-backend
+    # Memory cap: this machine also runs ppcryptos (TimescaleDB, nightly OLAP
+    # build) on ~11 GiB, and an uncapped backend starved the OLAP build (ENOMEM)
+    # on 2026-11-22. Measured 2026-11-23: ~2.6 GiB idle, ~4.1 GiB peak while
+    # cloning with XTTS, ~3.3 GiB afterwards; 3g and 4g were OOM-killed on the
+    # first clone. memswap_limit = mem_limit: no swap on top.
+    mem_limit: 5g
+    memswap_limit: 5g
     ports:
       - "10001:8000"
     environment:
@@ -32,6 +39,7 @@ services:
   frontend:
     build: ./frontend
     container_name: tts-frontend
+    mem_limit: 512m
     ports:
       - "10002:5173"
     environment:
