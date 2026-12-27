@@ -28,7 +28,7 @@ Construir un servicio tipo ElevenLabs para crear herramientas TTS con **la voz p
 | Traducción automática por idioma (Claude API, `/api/translate`, “traducir y generar todo”) | ✅ Implementado, probado con el SDK real y la API simulada; **falta probar con una API key** |
 | Listas de palabras de 1.º a 6.º grado (JSON) | 🟡 Generadas, sin procesar a audio |
 | Pruebas automatizadas | ❌ No existen |
-| Documentación en `docs/` | 🟡 En curso (este archivo y [clonadores de voz](clonadores-de-voz.md)) |
+| Documentación en `docs/` | 🟡 En curso (este archivo, [clonadores de voz](clonadores-de-voz.md) y [plan de entrenamiento](plan-entrenamiento-y-tts-local.md)) |
 
 ## Componentes
 
@@ -80,12 +80,13 @@ Dos pestañas: **🎙 Voice Studio** (`VoiceStudio.tsx`: perfil → grabar → t
 0. **Probar Voice Studio con la imagen real** (`make rebuild`): la ruta rápida de XTTS (`get_conditioning_latents` + `inference` con `temperature`) solo se probó con un stub; si la API de `coqui-tts` difiere, cae a `tts.tts()` sin caché ni `temperature`.
 
 - **Traducción**: necesita `ANTHROPIC_API_KEY` (en `.env`) y tiene costo por uso; sin key, la UI la muestra desactivada.
+- **Voz con acento mexicano**: hay una propuesta para entrenar en la nube y generar en local, sin ejecutar. Ver [plan de entrenamiento](plan-entrenamiento-y-tts-local.md).
 - **Siguientes pasos hacia “tipo ElevenLabs”**: API keys y límites de uso, historial de generaciones, streaming de audio, GPU para XTTS y motor con licencia comercial.
 1. **Procesar las listas por grado** (`make process-asset NAME=spanish-words-primero.json`, etc.) y revisar los manifiestos para detectar fallos.
 2. **Unificar los scripts `_gen_words_*`**: hay seis casi idénticos, uno por grado. Conviene uno solo que reciba parámetros y que viva en el repositorio (ahora están en `LOCAL_DATA/`, que git ignora).
 3. **Pruebas**: no hay pruebas unitarias ni de integración. Las prioridades serían las anotaciones (`apply_annotations_*`), el seseo, `batch._build_request` y `resolve_safe` (sandbox de rutas).
 4. **Rendimiento de XTTS**: solo CPU (entre 2 y 5 veces el tiempo real). Hay una opción de GPU documentada, pero no está configurada.
-5. **Licencia**: XTTS v2 usa la CPML, que no permite uso comercial. Si se necesita, el candidato es Qwen3-TTS (Apache 2.0, incluye español); F5-TTS no sirve porque sus pesos son CC-BY-NC. Ver [comparativa de clonadores](clonadores-de-voz.md).
+5. **Licencia**: XTTS v2 usa la CPML, que no permite uso comercial. Si se necesita, el candidato es VoxCPM2 y el plan B, Qwen3-TTS (ambos Apache 2.0 y con español); F5-TTS no sirve porque sus pesos son CC-BY-NC. Ver [comparativa de clonadores](clonadores-de-voz.md).
 6. **Seguridad**: CORS abierto (`*`) y sin autenticación. Es aceptable en local, pero no para exponerlo en red.
 7. ~~Archivos de `LOCAL_DATA/` creados como root~~ — resuelto: el backend corre con tu UID/GID (`scripts/entrypoint.sh`) y repara la propiedad al arrancar.
 8. **Recursos**: la imagen del backend pesa ~4 GB y necesita ≥4 GB de RAM.

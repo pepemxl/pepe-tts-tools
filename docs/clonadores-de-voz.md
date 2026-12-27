@@ -7,7 +7,8 @@ _Consultado: 2026-12-26. Estos modelos cambian cada pocos meses: revisa las [fue
 | Necesidad | Opción |
 | --- | --- |
 | Empezar en español con lo más fácil | **ElevenLabs** (nube, de pago) |
-| Local, gratis y con uso comercial | **Qwen3-TTS**, variante *Base* |
+| Acento latino o mexicano, entrenando un modelo propio | **VoxCPM2** con LoRA ([detalles](#espanol-latinoamericano-y-mexicano)) |
+| Local, gratis, con uso comercial y sin entrenar | **Qwen3-TTS**, variante *Base* |
 | Agentes de voz en tiempo real | **Cartesia Sonic 3.6** (nube) |
 
 Es una recomendación por facilidad, licencia e idiomas. No hemos probado estos modelos en este proyecto.
@@ -37,6 +38,34 @@ Cómo leerla:
 - Las diferencias pequeñas no son concluyentes: el margen es de unos ±10 a ±17 puntos.
 - Qwen3-TTS y VoxCPM2 no aparecen en la tabla. QwenAudio4-TTS es otro modelo, así que su puntaje no aplica a Qwen3-TTS.
 
+<a id="espanol-latinoamericano-y-mexicano"></a>
+
+## Español latinoamericano y mexicano
+
+Modelos abiertos para usar como base, en orden de prueba:
+
+| Modelo | Por qué usarlo | Limitación | Licencia |
+| --- | --- | --- | --- |
+| **VoxCPM2** | Ajuste LoRA oficial con 5–10 min de audio | Más errores de palabras que Qwen o Fish; velocidad en CPU sin publicar | Apache 2.0 |
+| **Chatterbox LatAm** | Resemble AI lo ajustó para `es-419` / `es-MX` | Retirado y sin mantenimiento desde agosto de 2026; el audio lleva marca de agua; sin resultados publicados | MIT |
+| **Qwen3-TTS Base** | Buen equilibrio entre claridad y parecido; versiones para CPU | No documenta acentos del español; el ajuste es completo (sin LoRA documentado) y de una sola voz | Apache 2.0 |
+| **Fish Audio S2 Pro** | El que menos errores comete en español | Uso comercial solo con acuerdo | Investigación |
+
+**Recomendación:** VoxCPM2 como base y Chatterbox LatAm como referencia de acento. Los pasos están en el [plan de entrenamiento en la nube y TTS local](plan-entrenamiento-y-tts-local.md).
+
+Resultados en español de la prueba MiniMax, publicados por los autores de VoxCPM2:
+
+| Modelo | Errores de palabras (menos es mejor) | Parecido de voz (más es mejor) |
+| --- | --- | --- |
+| VoxCPM2 | 1.44 % | 83.1 |
+| Qwen3-TTS | 1.13 % | 81.4 |
+| Fish Audio S2 | 0.91 % | 77.6 |
+| ElevenLabs | 1.08 % | 61.5 |
+
+Ninguna de estas cifras mide el acento latino, y no encontramos una comparación confiable que lo haga. Hay que decidirlo de oído, con hablantes mexicanos.
+
+Por API y sin entrenar, empieza con ElevenLabs y una muestra que ya tenga el acento buscado.
+
 ## En la nube
 
 | Servicio | Audio de muestra | Notas |
@@ -58,9 +87,9 @@ Cómo leerla:
 
 ## Qué implica para este proyecto
 
-- **Candidato a reemplazar XTTS v2: Qwen3-TTS Base**, por licencia, español y muestra corta. Empieza por la variante 0.6B.
+- **Candidato a reemplazar XTTS v2: VoxCPM2**, por el ajuste con poco audio, que permite buscar el acento mexicano. **Qwen3-TTS Base** es el plan B si VoxCPM2 es demasiado lento en CPU.
 - **F5-TTS no resuelve la licencia comercial**, y OpenVoice v2 sí, pero puntúa casi igual que XTTS v2.
-- **Hardware**: el backend corre solo en CPU y está limitado a 5 GB de RAM en `docker-compose.yml`. Falta medir si Qwen3-TTS cabe y a qué velocidad; probablemente convenga una GPU.
+- **Hardware**: el backend corre solo en CPU y está limitado a 5 GB de RAM en `docker-compose.yml`. Falta medir si VoxCPM2 o Qwen3-TTS caben y a qué velocidad; probablemente convenga una GPU.
 - Antes de migrar, compara ambos motores con las mismas tomas y frases en español. Los pasos están en [Swapping the cloning engine](../README.md#swapping-the-cloning-engine).
 
 ## Cómo obtener un buen clon
@@ -78,6 +107,7 @@ Cómo leerla:
 - [Inworld TTS](https://inworld.ai/tts)
 - Qwen3-TTS: [repositorio](https://github.com/QwenLM/Qwen3-TTS) y [estimación de VRAM de terceros](https://dev.to/czmilo/qwen3-tts-the-complete-2026-guide-to-open-source-voice-cloning-and-ai-speech-generation-1in6)
 - [Ming-3.0-tts](https://github.com/inclusionAI/Ming-3.0-tts)
-- [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2)
+- VoxCPM2: [modelo](https://huggingface.co/openbmb/VoxCPM2) y [resultados por idioma](https://github.com/OpenBMB/VoxCPM)
+- [Chatterbox LatAm](https://huggingface.co/ResembleAI/Chatterbox-Multilingual-es-mx-latam) y [aviso de retiro](https://github.com/resemble-ai/chatterbox)
 - [OpenVoice](https://github.com/myshell-ai/OpenVoice)
 - [F5-TTS](https://github.com/SWivid/F5-TTS)
